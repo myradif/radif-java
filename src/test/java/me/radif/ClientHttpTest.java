@@ -41,7 +41,7 @@ class ClientHttpTest {
             assertEquals("en", request.header("Accept-Language"));
             assertEquals("application/json", request.header("Content-Type"));
             assertEquals("key-for-order-1042", request.header("Idempotency-Key"));
-            assertTrue(Pattern.matches("radif-java/1\\.0\\.0 \\(Java [^)]+\\)", request.header("User-Agent")),
+            assertTrue(Pattern.matches("radif-java/1\\.1\\.0 \\(Java [^)]+\\)", request.header("User-Agent")),
                     request.header("User-Agent"));
 
             Map<String, Object> body = Json.parseObject(request.body);
@@ -288,13 +288,15 @@ class ClientHttpTest {
     }
 
     @Test
-    void aLiveKeyWithoutABaseUrlIsAConfigurationError() {
+    void aLiveKeyDefaultsToProductionAndRefusesTheSandbox() {
         String liveKey = "rdf_live_" + "y".repeat(43);
-        RadifException refused = assertThrows(RadifException.class, () -> new RadifClient(liveKey));
+        assertEquals("https://api.myradif.com/api/v1", new RadifClient(liveKey).baseUrl());
+        RadifException refused = assertThrows(RadifException.class,
+                () -> RadifClient.builder(liveKey).sandbox(true).build());
         assertEquals(RadifException.class, refused.getClass());
         assertEquals("configuration", refused.getCode());
         assertEquals(0, refused.getStatus());
-        assertTrue(refused.getMessage().contains("production address"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("drop sandbox(true)"), refused.getMessage());
         assertFalse(refused.getMessage().contains(liveKey));
         RadifClient.builder(liveKey).baseUrl("https://radif.invalid/api/v1").build();
     }

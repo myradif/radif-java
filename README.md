@@ -10,23 +10,25 @@ Maven:
 <dependency>
   <groupId>me.radif</groupId>
   <artifactId>radif-java</artifactId>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
 </dependency>
 ```
 
-Gradle: `implementation("me.radif:radif-java:1.0.0")`.
+Gradle: `implementation("me.radif:radif-java:1.1.0")`.
 
-## The sandbox
+## Production and sandbox
 
-The sandbox holds test money and a mock bank, and takes only `rdf_test_` keys. To get a test website, email Radif with your business and your test domain. Radif sends you an `rdf_test_` key and its `rdf_sig_` message secret.
+The client talks to production, `https://api.myradif.com/api/v1` (`RadifClient.PRODUCTION_BASE_URL`), with an `rdf_live_` key. The sandbox, `https://api-stage.radif.me/api/v1` (`RadifClient.SANDBOX_BASE_URL`), holds test money and a mock bank and takes only `rdf_test_` keys. To get a test website, email Radif with your business and your test domain. Radif sends you an `rdf_test_` key and its `rdf_sig_` message secret.
 
-An `rdf_test_` key talks to the sandbox by default. An `rdf_live_` key needs the production address Radif gives you when your website goes live:
+The key picks the environment on its own. To state it, call `sandbox(true)` (or `false`) on the builder:
 
 ```java
 RadifClient radif = RadifClient.builder(System.getenv("RADIF_API_KEY"))
-        .baseUrl(System.getenv("RADIF_BASE_URL"))
+        .sandbox(true)
         .build();
 ```
+
+A key that contradicts it (an `rdf_live_` key with `sandbox(true)`, or an `rdf_test_` key with `sandbox(false)`) is refused with `configuration`, so a test key never reaches production by mistake.
 
 Keep the key and the secret on your server. The SDK never logs them and never follows a redirect, so the key never goes to another host. A key with a trailing newline or space is refused when the client is built.
 
@@ -107,7 +109,7 @@ The table reads one row per family.
 | `ServerException` | 500, 502, 503, 504 and other 5xx | 500, 502, 503 and 504 |
 | `ConnectionException` | `connection_failed`: no answer after every retry | Yes |
 | `SignatureVerificationException` | `signature_secret_missing` (an empty secret), `signature_malformed`, `signature_stale`, `signature_mismatch` (also a signed body that is not an event) | Not a call |
-| `RadifException` itself | `configuration` (a malformed key, a timeout of zero or less, or an `rdf_live_` key with no base URL), `invalid_response` (a 2xx that is not a payment), a redirect (3xx), or a status with no family | No |
+| `RadifException` itself | `configuration` (a malformed key, a timeout of zero or less, or a key that contradicts `sandbox`), `invalid_response` (a 2xx that is not a payment), a redirect (3xx), or a status with no family | No |
 
 A body that is not Radif's error JSON still raises its status's family, with the code `unknown`. Errors the SDK raises itself have status 0.
 
@@ -117,7 +119,8 @@ The table reads one row per option.
 
 | Builder method | Default |
 | --- | --- |
-| `baseUrl(String)` | The sandbox for `rdf_test_` keys; required for `rdf_live_` keys |
+| `sandbox(boolean)` | Not set: the key decides, production for `rdf_live_`, the sandbox for `rdf_test_` |
+| `baseUrl(String)` | Not set. Another API address; wins over `sandbox` and the key |
 | `timeout(Duration)` | 30 seconds per attempt, the answer's whole body included |
 | `maxRetries(int)` | 2, after 0.5 s and then 1 s (further retries double up to 8 s), with up to 25% jitter |
 | `httpClient(HttpClient)` | A new `java.net.http.HttpClient` that never follows redirects. One you pass in must not follow them either. |

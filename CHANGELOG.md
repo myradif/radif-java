@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- The production address is built in: an `rdf_live_` key talks to `RadifClient.PRODUCTION_BASE_URL` without `baseUrl`; it used to be refused with `configuration`.
+- `Builder.sandbox(boolean)` states the environment; a key that contradicts it is refused with `configuration`. Not set, the key decides as before.
+
 ## 1.0.0
 
 - First release, for the Pay with Radif API 1.0.0.

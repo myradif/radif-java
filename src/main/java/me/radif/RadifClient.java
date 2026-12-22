@@ -23,8 +23,9 @@ import java.util.regex.Pattern;
  * Payment payment = radif.createPayment(params, RadifClient.newIdempotencyKey());
  * }</pre>
  *
- * <p>An {@code rdf_test_} key talks to the sandbox unless another base URL is given. An
- * {@code rdf_live_} key needs the production base URL Radif gave you. Connection failures,
+ * <p>The key picks the environment: an {@code rdf_live_} key talks to production, an
+ * {@code rdf_test_} key to the sandbox. {@link Builder#sandbox(boolean)} states it instead, and a
+ * key that contradicts it is refused; {@link Builder#baseUrl(String)} wins over both. Connection failures,
  * timeouts and the answers 429, 500, 502, 503 and 504 are retried up to {@code maxRetries}
  * times; a create is retried with the same idempotency key. Redirects are never followed, so the
  * key never goes to another host. A client is thread-safe.
@@ -34,9 +35,12 @@ import java.util.regex.Pattern;
 public final class RadifClient {
 
     /** This SDK's version, sent in the {@code User-Agent} header. */
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.1.0";
 
-    /** The sandbox's base URL, used for {@code rdf_test_} keys when no base URL is given. */
+    /** Production's base URL, used for {@code rdf_live_} keys and {@code sandbox(false)}. */
+    public static final String PRODUCTION_BASE_URL = "https://api.myradif.com/api/v1";
+
+    /** The sandbox's base URL, used for {@code rdf_test_} keys and {@code sandbox(true)}. */
     public static final String SANDBOX_BASE_URL = "https://api-stage.radif.me/api/v1";
 
     /** The timeout of each attempt when none is given. */
@@ -47,6 +51,7 @@ public final class RadifClient {
 
     private static final Pattern API_KEY_SHAPE = Pattern.compile("rdf_(test|live)_[A-Za-z0-9_-]+");
     private static final String LIVE_KEY_PREFIX = "rdf_live_";
+    private static final String TEST_KEY_PREFIX = "rdf_test_";
     private static final String PAYMENT_ID_INVALID_CODE = "payment_id_invalid";
     private static final String IDEMPOTENCY_KEY_ALPHABET =
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -64,12 +69,11 @@ public final class RadifClient {
     private final String userAgent;
 
     /**
-     * A client with the default options: the sandbox for an {@code rdf_test_} key, a 30 s
-     * timeout and two retries.
+     * A client with the default options: production for an {@code rdf_live_} key, the sandbox
+     * for an {@code rdf_test_} key, a 30 s timeout and two retries.
      *
      * @throws RadifException with the code {@code configuration} when the key is not {@code rdf_test_}
-     *                        or {@code rdf_live_} followed by {@code A-Z a-z 0-9 _ -}, or is an
-     *                        {@code rdf_live_} key (which needs a base URL)
+     *                        or {@code rdf_live_} followed by {@code A-Z a-z 0-9 _ -}
      */
     public RadifClient(String apiKey) {
         this(builder(apiKey));
@@ -77,7 +81,7 @@ public final class RadifClient {
 
     private RadifClient(Builder builder) {
         this.apiKey = builder.apiKey;
-        this.baseUrl = resolveBaseUrl(builder.apiKey, builder.baseUrl);
+        this.baseUrl = resolveBaseUrl(builder.apiKey, builder.baseUrl, builder.sandbox);
         this.timeout = builder.timeout;
         this.maxRetries = builder.maxRetries;
         this.httpClient = builder.httpClient != null
@@ -314,17 +318,22 @@ public final class RadifClient {
         return new ConnectionException(message, cause);
     }
 
-    private static String resolveBaseUrl(String apiKey, String configuredBaseUrl) {
+    private static String resolveBaseUrl(String apiKey, String configuredBaseUrl, Boolean sandbox) {
+        if (Boolean.TRUE.equals(sandbox) && apiKey.startsWith(LIVE_KEY_PREFIX)) {
+            throw configurationError("An rdf_live_ key works only in production: drop sandbox(true), "
+                    + "or use an rdf_test_ key for the sandbox.");
+        }
+        if (Boolean.FALSE.equals(sandbox) && apiKey.startsWith(TEST_KEY_PREFIX)) {
+            throw configurationError("An rdf_test_ key works only in the sandbox: pass sandbox(true), "
+                    + "or use an rdf_live_ key for production.");
+        }
         if (configuredBaseUrl != null && !configuredBaseUrl.isEmpty()) {
             return configuredBaseUrl.endsWith("/")
                     ? configuredBaseUrl.substring(0, configuredBaseUrl.length() - 1)
                     : configuredBaseUrl;
         }
-        if (apiKey.startsWith(LIVE_KEY_PREFIX)) {
-            throw configurationError("An rdf_live_ key needs a base URL: pass the production address Radif "
-                    + "gave you when your website went live, with Builder.baseUrl(...).");
-        }
-        return SANDBOX_BASE_URL;
+        boolean useSandbox = sandbox != null ? sandbox : apiKey.startsWith(TEST_KEY_PREFIX);
+        return useSandbox ? SANDBOX_BASE_URL : PRODUCTION_BASE_URL;
     }
 
     /** Builds a {@link RadifClient}. Only the API key is required. */
@@ -332,6 +341,7 @@ public final class RadifClient {
 
         private final String apiKey;
         private String baseUrl;
+        private Boolean sandbox;
         private Duration timeout = DEFAULT_TIMEOUT;
         private int maxRetries = DEFAULT_MAX_RETRIES;
         private HttpClient httpClient;
@@ -345,9 +355,18 @@ public final class RadifClient {
             this.apiKey = apiKey;
         }
 
-        /** The API's base URL, such as the production address Radif gave you. Required for an {@code rdf_live_} key. */
+        /** The API's base URL. When set it wins over {@link #sandbox(boolean)} and the key. */
         public Builder baseUrl(String baseUrl) {
             this.baseUrl = baseUrl;
+            return this;
+        }
+
+        /**
+         * {@code true} for the sandbox, {@code false} for production. When not set, the key decides:
+         * {@code rdf_live_} is production, {@code rdf_test_} the sandbox.
+         */
+        public Builder sandbox(boolean sandbox) {
+            this.sandbox = sandbox;
             return this;
         }
 
@@ -389,7 +408,7 @@ public final class RadifClient {
         }
 
         /**
-         * @throws RadifException with the code {@code configuration} when an {@code rdf_live_} key has no base URL
+         * @throws RadifException with the code {@code configuration} when the key contradicts {@link #sandbox(boolean)}
          */
         public RadifClient build() {
             return new RadifClient(this);

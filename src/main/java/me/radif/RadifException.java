@@ -22,7 +22,7 @@ public class RadifException extends RuntimeException {
     /** The code of an answer whose body is not the documented error JSON. */
     public static final String UNKNOWN_CODE = "unknown";
 
-    /** The code of a client built from a key with neither prefix, or an {@code rdf_live_} key with no base URL. */
+    /** The code of a client built from a key with neither prefix, or a key that contradicts the sandbox option. */
     public static final String CONFIGURATION_CODE = "configuration";
 
     /** The code of a {@code 2xx} answer whose body is not the documented JSON. */
